@@ -9,6 +9,7 @@ package org.dspace.uclouvain.pul;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -29,7 +30,8 @@ import org.jdom2.transform.JDOMResult;
 import org.jdom2.transform.JDOMSource;
 
 /**
- * Reads a PUL ONIX 3.0 file and applies the {@code ONIX} submission crosswalk to obtain its DIM.
+ * Reads a PUL ONIX 3.0 file and applies the {@code ONIX} submission crosswalk to each of its products to obtain
+ * their DIM.
  * <p>
  * The stylesheet is the one declared as {@code crosswalk.submission.ONIX.stylesheet} and used by
  * {@code XSLTIngestionCrosswalk} at ingestion time; it is applied here directly because that class only exposes
@@ -64,30 +66,55 @@ public class OnixRecordReader {
     }
 
     /**
-     * @param file an ONIX 3.0 message holding one product.
-     * @return the record, with its DIM.
+     * Read every product of an ONIX file. PUL delivers daily files holding several products, usually the print
+     * and the e-book product of each book. Each product is set apart in a message of its own (the header and that
+     * single product) before the stylesheet is applied, so that a DIM never mixes two products.
+     *
+     * @param file an ONIX 3.0 message.
+     * @return one record per {@code Product}, in document order; empty when the message has none.
      * @throws IOException   if the file cannot be read.
      * @throws JDOMException if the file is not well-formed XML.
      * @throws TransformerException if the stylesheet fails on it.
      */
-    public OnixRecord read(File file) throws IOException, JDOMException, TransformerException {
+    public List<OnixRecord> read(File file) throws IOException, JDOMException, TransformerException {
         SAXBuilder builder = new SAXBuilder(XMLReaders.NONVALIDATING);
         builder.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         builder.setExpandEntities(false);
-        Document document = builder.build(file);
+        Element message = builder.build(file).getRootElement();
 
+        List<OnixRecord> records = new ArrayList<>();
+        for (Element product : message.getChildren("Product", message.getNamespace())) {
+            records.add(record(file, messageOf(message, product)));
+        }
+        return records;
+    }
+
+    /** The same message (root element, its attributes, its header) holding that single product. */
+    private static Document messageOf(Element message, Element product) {
+        Element single = new Element(message.getName(), message.getNamespace());
+        message.getAttributes().forEach(attribute -> single.setAttribute(attribute.clone()));
+        Element header = message.getChild("Header", message.getNamespace());
+        if (header != null) {
+            single.addContent(header.clone());
+        }
+        single.addContent(product.clone());
+        return new Document(single);
+    }
+
+    private OnixRecord record(File file, Document onix) throws TransformerException {
         JDOMResult result = new JDOMResult();
-        transformer.transform(new JDOMSource(document), result);
+        transformer.transform(new JDOMSource(onix), result);
         Element dim = result.getDocument().detachRootElement();
 
-        Element product = document.getRootElement().getChild("Product");
-        String notificationType = (product == null) ? null : product.getChildTextTrim("NotificationType");
-        boolean unnamedContributors = product != null && product.getChild("DescriptiveDetail") != null
+        Element product = onix.getRootElement().getChild("Product", onix.getRootElement().getNamespace());
+        boolean unnamedContributors = product.getChild("DescriptiveDetail") != null
             && product.getChild("DescriptiveDetail").getChildren("Contributor").stream()
                 .anyMatch(contributor -> contributor.getChild("UnnamedPersons") != null);
         return new OnixRecord(
             file,
-            notificationType,
+            product.getChildTextTrim("RecordReference"),
+            onix,
+            product.getChildTextTrim("NotificationType"),
             firstValue(dim, "identifier", "gcoi"),
             values(dim, "identifier", "isbn"),
             firstValue(dim, "title", null),

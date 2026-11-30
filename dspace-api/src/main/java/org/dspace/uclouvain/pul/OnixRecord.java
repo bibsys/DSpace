@@ -10,15 +10,18 @@ package org.dspace.uclouvain.pul;
 import java.io.File;
 import java.util.List;
 
+import org.jdom2.Document;
 import org.jdom2.Element;
 
 /**
- * One PUL ONIX file, read and already turned into DIM by {@link OnixRecordReader}.
+ * One product of a PUL ONIX file, read and already turned into DIM by {@link OnixRecordReader}.
  * <p>
  * The identifiers and the title are taken from the DIM, not from the ONIX, so that the stylesheet stays the only
  * definition of the mapping. The notification type is the one ONIX detail the DIM does not carry.
  *
- * @param file             the ONIX file the record comes from
+ * @param file             the ONIX file the record comes from; it may hold other products
+ * @param reference        the ONIX {@code RecordReference}, the publisher's unique key of the product; null if absent
+ * @param onix             the ONIX message reduced to this product: the header and the single {@code Product}
  * @param notificationType ONIX list 1 code: {@code 03} confirmed, {@code 04} update, {@code 05} delete
  * @param gcoi             the PUL primary key ({@code dc.identifier.gcoi}), null if absent
  * @param isbns            every {@code dc.identifier.isbn} of the DIM: the product's own and the other format's
@@ -30,6 +33,8 @@ import org.jdom2.Element;
  */
 public record OnixRecord(
     File file,
+    String reference,
+    Document onix,
     String notificationType,
     String gcoi,
     List<String> isbns,

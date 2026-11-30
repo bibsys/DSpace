@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.jdom2.Element;
 import org.jdom2.JDOMException;
 import org.junit.Rule;
 import org.junit.Test;
@@ -38,7 +39,7 @@ public class OnixRecordReaderTest {
 
     @Test
     public void readsIdentifiersTitleAndNotificationType() throws Exception {
-        OnixRecord record = reader.read(SAMPLES.resolve("29303100021680.xml").toFile());
+        OnixRecord record = only(reader.read(SAMPLES.resolve("29303100021680.xml").toFile()));
         assertEquals("29303100021680", record.gcoi());
         assertEquals(List.of("9782875584533", "9782875584526"), record.isbns());
         assertTrue(record.title().startsWith("Mons dans la tourmente"));
@@ -57,7 +58,7 @@ public class OnixRecordReaderTest {
         File[] files = SAMPLES.toFile().listFiles((dir, name) -> name.endsWith(".xml"));
         assertEquals(5, files.length);
         for (File file : files) {
-            OnixRecord record = reader.read(file);
+            OnixRecord record = only(reader.read(file));
             assertEquals(file.getName(), record.gcoi() + ".xml");
             assertFalse(file.getName(), record.isbns().isEmpty());
         }
@@ -65,7 +66,7 @@ public class OnixRecordReaderTest {
 
     @Test
     public void unnamedContributorsAreFlagged() throws Exception {
-        assertTrue(reader.read(SAMPLES.resolve("29303100808420.xml").toFile()).unnamedContributors());
+        assertTrue(only(reader.read(SAMPLES.resolve("29303100808420.xml").toFile())).unnamedContributors());
     }
 
     @Test
@@ -75,7 +76,7 @@ public class OnixRecordReaderTest {
         File deleted = temporaryFolder.newFile("29303100971260.xml");
         Files.writeString(deleted.toPath(), onix);
 
-        assertTrue(reader.read(deleted).isDeletion());
+        assertTrue(only(reader.read(deleted)).isDeletion());
     }
 
     @Test
@@ -84,5 +85,49 @@ public class OnixRecordReaderTest {
         Files.writeString(broken.toPath(), "<ONIXMessage><Product>");
 
         assertThrows(JDOMException.class, () -> reader.read(broken));
+    }
+
+    /** A daily delivery: two books, each as a print and an e-book product. */
+    @Test
+    public void everyProductOfADailyFileIsARecordOfItsOwn() throws Exception {
+        File daily = SAMPLES.resolve("daily").resolve("20261008_I_PUL_ONIX.xml").toFile();
+
+        List<OnixRecord> records = reader.read(daily);
+
+        assertEquals(List.of("COM.ONIXSUITE.9782390612735", "COM.ONIXSUITE.9782390612742",
+            "COM.ONIXSUITE.9782390617266", "COM.ONIXSUITE.9782390617273"),
+            records.stream().map(OnixRecord::reference).toList());
+        assertEquals(List.of("29303100999540", "29303100999540", "29303100852640", "29303100852640"),
+            records.stream().map(OnixRecord::gcoi).toList());
+        // each product carries its own ISBN, then the one of its other format: never those of the other book
+        assertEquals(List.of("9782390612735", "9782390612742"), records.get(0).isbns());
+        assertEquals(List.of("9782390612742", "9782390612735"), records.get(1).isbns());
+        assertEquals(List.of("9782390617266", "9782390617273"), records.get(2).isbns());
+        assertTrue(records.get(1).title().startsWith("Le Spirituel"));
+        assertTrue(records.get(2).title().startsWith("La Mort, objet-limite"));
+        for (OnixRecord record : records) {
+            assertEquals(daily, record.file());
+            Element message = record.onix().getRootElement();
+            assertEquals("ONIXMessage", message.getName());
+            assertEquals("3.0", message.getAttributeValue("release"));
+            assertNotNull(message.getChild("Header"));
+            assertEquals(1, message.getChildren("Product").size());
+            assertEquals(record.reference(), message.getChild("Product").getChildText("RecordReference"));
+            assertEquals(1, record.dim().getChildren().stream()
+                .filter(field -> "title".equals(field.getAttributeValue("element"))).count());
+        }
+    }
+
+    @Test
+    public void aMessageWithoutProductGivesNoRecord() throws Exception {
+        File empty = temporaryFolder.newFile("empty.xml");
+        Files.writeString(empty.toPath(), "<ONIXMessage release=\"3.0\"><Header/></ONIXMessage>");
+
+        assertTrue(reader.read(empty).isEmpty());
+    }
+
+    private static OnixRecord only(List<OnixRecord> records) {
+        assertEquals(1, records.size());
+        return records.get(0);
     }
 }

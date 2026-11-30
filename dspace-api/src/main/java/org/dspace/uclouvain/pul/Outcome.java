@@ -12,11 +12,11 @@ import java.io.File;
 import org.dspace.content.Item;
 
 /**
- * What the import decided, then did, for one file: an ONIX record, or a PDF or EPUB to attach.
+ * What the import decided, then did, for one product of an ONIX file, or for a PDF or EPUB to attach.
  *
  * @param decision what the file leads to
  * @param file     the file
- * @param record   the ONIX file once read; null for an attached file or when the file could not be read
+ * @param record   the ONIX product once read; null for an attached file or when the file could not be read
  * @param item     the publication the decision applies to: the existing one for {@link Decision#UPDATE}, the new one
  *                 once a {@link Decision#CREATE} has been applied; null otherwise
  * @param message  how the decision was reached, what was done, or the error
@@ -38,6 +38,11 @@ public record Outcome(Decision decision, File file, OnixRecord record, Item item
         return new Outcome(Decision.SKIPPED, file, null, null, "not a " + expected + " file");
     }
 
+    /** An ONIX file no product can be read from. */
+    public static Outcome unreadable(File file, String why) {
+        return new Outcome(Decision.ERROR, file, null, null, "cannot read ONIX: " + why);
+    }
+
     public String title() {
         return (record == null)
             ? null
@@ -54,17 +59,22 @@ public record Outcome(Decision decision, File file, OnixRecord record, Item item
         return new Outcome(Decision.ERROR, file, record, null, error);
     }
 
-    /** One report line, e.g. {@code UPDATE     29303100021680.xml  "Mons dans la tourmente" -- matched by GCOI ...}. */
+    /**
+     * One report line, e.g.
+     * {@code UPDATE  20261008_I_PUL_ONIX.xml  COM.ONIXSUITE.9782390612742  "Le Spirituel" -- matched by GCOI ...}.
+     */
     public String describe() {
         // Build base description with decision and file name
         String base = "%-14s %s".formatted(decision, file.getName());
+        // a file holds several products: the record reference tells which one the line is about
+        String productPart = (record != null && record.reference() != null) ? "  " + record.reference() : "";
 
         // Format optional components cleanly
         String titlePart = (title() != null) ? "  \"%s\"".formatted(title()) : "";
         String itemPart = (item != null) ? " -> item %s [%s]".formatted(item.getID(), state(item)) : "";
         String messagePart = (message != null) ? " -- %s".formatted(message) : "";
 
-        return base + titlePart + itemPart + messagePart;
+        return base + productPart + titlePart + itemPart + messagePart;
     }
 
     /** The visibility of an item, for the report: the import never filters on it. */

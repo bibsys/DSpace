@@ -10,9 +10,11 @@ package org.dspace.uclouvain.pul;
 import static org.dspace.content.authority.Choices.CF_UNSET;
 import static org.dspace.core.CrisConstants.PLACEHOLDER_PARENT_METADATA_VALUE;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.apache.commons.text.StringEscapeUtils;
@@ -44,6 +47,7 @@ import org.dspace.content.packager.PackageUtils;
 import org.dspace.content.service.BitstreamFormatService;
 import org.dspace.content.service.BitstreamService;
 import org.dspace.content.service.BundleService;
+import org.dspace.content.service.CollectionService;
 import org.dspace.content.service.InstallItemService;
 import org.dspace.content.service.ItemService;
 import org.dspace.content.service.WorkspaceItemService;
@@ -60,10 +64,12 @@ import org.dspace.uclouvain.pul.Outcome.Decision;
 import org.dspace.uclouvain.services.PublicationService;
 import org.dspace.utils.DSpace;
 import org.jdom2.Element;
+import org.jdom2.output.XMLOutputter;
 
 /**
- * The import of one PUL ONIX file, step by step: read it and decide ({@link #decide}), then create the publication
- * ({@link #create}) or complete the existing one ({@link #update}); both keep the ONIX file and the cover image.
+ * The import of one PUL ONIX file, step by step: read its products ({@link #read}), then for each of them decide
+ * ({@link #decide}) and create the publication ({@link #create}) or complete the existing one ({@link #update});
+ * both keep the ONIX of the product and the cover image.
  * PDF and EPUB files delivered apart are attached to their publication by {@link #decideFile} and
  * {@link #storeFile}.
  *
@@ -97,6 +103,7 @@ public class PulImporter {
         .getWorkspaceItemService();
     private final InstallItemService installItemService = ContentServiceFactory.getInstance().getInstallItemService();
     private final BundleService bundleService = ContentServiceFactory.getInstance().getBundleService();
+    private final CollectionService collectionService = ContentServiceFactory.getInstance().getCollectionService();
     private final BitstreamService bitstreamService = ContentServiceFactory.getInstance().getBitstreamService();
     private final BitstreamFormatService bitstreamFormatService = ContentServiceFactory.getInstance()
         .getBitstreamFormatService();
@@ -117,31 +124,44 @@ public class PulImporter {
     // DECIDING ========================================================================================================
 
     /**
-     * Read the file and decide what the import does with it. Nothing is written.
+     * Read the products of an ONIX file, each one to be decided and applied in turn: the e-book product of a book
+     * must be decided once its print product has been written and committed, to find the publication it created.
+     *
+     * @param file the ONIX file.
+     * @return one record per product, never empty.
+     * @throws Exception if the file cannot be read or holds no product.
+     */
+    public List<OnixRecord> read(File file) throws Exception {
+        List<OnixRecord> records = reader.read(file);
+        if (records.isEmpty()) {
+            throw new IllegalArgumentException("no Product in the ONIX message");
+        }
+        return records;
+    }
+
+    /**
+     * Decide what the import does with a product. Nothing is written.
      * <p>
      * The GCOI, PUL's primary key, wins. Without a hit, the ISBNs are tried (the product's own and the one of its
      * other format), oldest publication first. A GCOI hit and an ISBN hit on different publications is an
      * ambiguity a human must resolve.
      *
      * @param context the DSpace context; must be allowed to see withdrawn and non-discoverable items.
-     * @param file    the ONIX file.
+     * @param record  a product of an ONIX file.
      * @return the decision and how it was reached.
      */
-    public Outcome decide(Context context, File file) {
-        OnixRecord record;
+    public Outcome decide(Context context, OnixRecord record) {
         try {
-            record = reader.read(file);
+            return decideOrFail(context, record);
         } catch (Exception e) {
-            return new Outcome(Decision.ERROR, file, null, null, "cannot read ONIX: " + e.getMessage());
-        }
-        try {
-            return decide(context, record);
-        } catch (Exception e) {
-            return new Outcome(Decision.ERROR, file, record, null, "lookup failed: " + e.getMessage());
+            return outcome(Decision.ERROR, record, null, "lookup failed: " + e.getMessage());
         }
     }
 
-    private Outcome decide(Context context, OnixRecord record) throws Exception {
+    private Outcome decideOrFail(Context context, OnixRecord record) throws Exception {
+        if (record.reference() == null || record.reference().isEmpty()) {
+            return outcome(Decision.ERROR, record, null, "no RecordReference in the product");
+        }
         if (record.isDeletion()) {
             return outcome(Decision.DELETED_NOTICE, record, null, "notification type 05, nothing is done");
         }
@@ -185,16 +205,23 @@ public class PulImporter {
      * Create the publication a {@link Decision#CREATE} outcome stands for: a workspace item in the collection,
      * the DIM ingested, the abstracts freed of their HTML, the item installed in the archive, then the ONIX file
      * kept as an administrative bitstream. The caller commits.
+     * <p>
+     * The collection is given by its id and loaded here: the caller commits after every file, and a commit closes
+     * the Hibernate session, so a {@link Collection} kept from one file to the next would be unusable.
      *
-     * @param context    the DSpace context, in read-write mode, with the importing user as current user.
-     * @param outcome    a {@link Decision#CREATE} outcome.
-     * @param collection the collection to create the publication in.
+     * @param context      the DSpace context, in read-write mode, with the importing user as current user.
+     * @param outcome      a {@link Decision#CREATE} outcome.
+     * @param collectionId the id of the collection to create the publication in.
      * @return the outcome completed with the created item.
      * @throws Exception if anything fails; the caller rolls back.
      */
-    public Outcome create(Context context, Outcome outcome, Collection collection) throws Exception {
+    public Outcome create(Context context, Outcome outcome, UUID collectionId) throws Exception {
         if (outcome.decision() != Decision.CREATE) {
             throw new IllegalArgumentException("Not a CREATE outcome: " + outcome.describe());
+        }
+        Collection collection = collectionService.find(context, collectionId);
+        if (collection == null) {
+            throw new IllegalArgumentException("No collection " + collectionId);
         }
         OnixRecord record = outcome.record();
         WorkspaceItem workspaceItem = workspaceItemService.create(context, collection, false);
@@ -206,7 +233,7 @@ public class PulImporter {
         itemService.update(context, item);
         Item installed = installItemService.installItem(context, workspaceItem);
         // after the installation, which gives every bundle the collection's default read policies
-        storeOnix(context, installed, record.file());
+        storeOnix(context, installed, record);
         return outcome.applied(installed, "created " + installed.getHandle() + "; " + storeCover(context, installed,
             record));
     }
@@ -252,7 +279,7 @@ public class PulImporter {
         if (!changes.isEmpty()) {
             itemService.update(context, item);
         }
-        storeOnix(context, item, record.file());
+        storeOnix(context, item, record);
         return outcome.applied(item, (changes.isEmpty() ? "no metadata change" : "updated " + changes) + "; "
             + storeCover(context, item, record));
     }
@@ -429,25 +456,26 @@ public class PulImporter {
     // ONIX BITSTREAM ==================================================================================================
 
     /**
-     * Keep the ONIX file with the item, in the METADATA bundle so it never counts as a publication file, replacing
-     * a previous file of the same name, and without any resource policy so that only administrators can read it.
+     * Keep the ONIX of the product with the item, as {@code <RecordReference>.xml}: the product alone, not the
+     * delivered file, which holds other books. In the METADATA bundle so it never counts as a publication file,
+     * replacing a previous delivery of the same product, and without any resource policy so that only
+     * administrators can read it. The print and the e-book product of a book each keep their own file.
      */
-    private void storeOnix(Context context, Item item, File onix) throws Exception {
+    private void storeOnix(Context context, Item item, OnixRecord record) throws Exception {
+        String name = record.reference() + ".xml";
         List<Bundle> bundles = item.getBundles(Constants.METADATA_BUNDLE_NAME);
         Bundle bundle = bundles.isEmpty()
             ? bundleService.create(context, item, Constants.METADATA_BUNDLE_NAME)
             : bundles.get(0);
         for (Bitstream previous : new ArrayList<>(bundle.getBitstreams())) {
-            if (onix.getName().equals(previous.getName())) {
+            if (name.equals(previous.getName())) {
                 bundleService.removeBitstream(context, bundle, previous);
             }
         }
-        Bitstream bitstream;
-        try (InputStream content = new FileInputStream(onix)) {
-            bitstream = bitstreamService.create(context, bundle, content);
-        }
-        bitstream.setName(context, onix.getName());
-        bitstream.setSource(context, onix.getName());
+        byte[] onix = new XMLOutputter().outputString(record.onix()).getBytes(StandardCharsets.UTF_8);
+        Bitstream bitstream = bitstreamService.create(context, bundle, new ByteArrayInputStream(onix));
+        bitstream.setName(context, name);
+        bitstream.setSource(context, record.file().getName());
         BitstreamFormat format = PackageUtils.findOrCreateBitstreamFormat(context, ONIX_FORMAT, "application/xml",
             "ONIX record");
         bitstream.setFormat(context, format);
@@ -583,12 +611,12 @@ public class PulImporter {
 
     /**
      * The name of the cover: {@code <GCOI>.pdf.jpg} with the publication's first GCOI, the name filter-media would
-     * give a thumbnail of the PDF; the ONIX file name plus {@code .jpg} when the publication has no GCOI.
+     * give a thumbnail of the PDF; the ONIX record reference plus {@code .jpg} when the publication has no GCOI.
      */
     private String coverName(Item item, OnixRecord record) {
         return values(item, Publication.IDENTIFIER_GCOI_FIELD).stream().findFirst()
             .map(gcoi -> gcoi + ".pdf.jpg")
-            .orElse(record.file().getName() + ".jpg");
+            .orElse(record.reference() + ".jpg");
     }
 
     /** The bitstream license field of the repository (default {@code dc.rights.license}). */
@@ -654,7 +682,7 @@ public class PulImporter {
             bitstreamService.update(context, cover);
             return previousCovers.isEmpty() ? "cover stored" : "cover replaced";
         } catch (Exception e) {
-            log.warn("Cover of {} not stored: {}", record.file().getName(), e.toString());
+            log.warn("Cover of {} ({}) not stored: {}", record.reference(), record.file().getName(), e.toString());
             return "cover not stored: " + e.getMessage();
         }
     }

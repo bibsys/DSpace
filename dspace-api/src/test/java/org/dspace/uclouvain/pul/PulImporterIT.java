@@ -11,6 +11,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -49,6 +50,7 @@ import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.uclouvain.core.model.publication.Publication;
 import org.dspace.uclouvain.factories.UCLouvainServiceFactory;
 import org.dspace.uclouvain.pul.Outcome.Decision;
+import org.jdom2.JDOMException;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -133,8 +135,8 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     }
 
     @Test
-    public void gcoiHitIsAnUpdateWhateverTheItemVisibility() {
-        Outcome outcome = importer.decide(context, sample("29303100021680"));
+    public void gcoiHitIsAnUpdateWhateverTheItemVisibility() throws Exception {
+        Outcome outcome = decide(sample("29303100021680"));
         assertEquals(Decision.UPDATE, outcome.decision());
         assertEquals(matchedByGcoi, outcome.item());
         assertTrue(outcome.describe(), outcome.message().contains("GCOI 29303100021680"));
@@ -142,16 +144,16 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     }
 
     @Test
-    public void isbnHitOnTheOtherFormatIsAnUpdate() {
-        Outcome outcome = importer.decide(context, sample("29303100123320"));
+    public void isbnHitOnTheOtherFormatIsAnUpdate() throws Exception {
+        Outcome outcome = decide(sample("29303100123320"));
         assertEquals(Decision.UPDATE, outcome.decision());
         assertEquals(matchedByIsbn, outcome.item());
         assertTrue(outcome.describe(), outcome.message().startsWith("matched by ISBN"));
     }
 
     @Test
-    public void gcoiAndIsbnOnDifferentItemsIsAmbiguous() {
-        Outcome outcome = importer.decide(context, sample("29303100293170"));
+    public void gcoiAndIsbnOnDifferentItemsIsAmbiguous() throws Exception {
+        Outcome outcome = decide(sample("29303100293170"));
         assertEquals(Decision.AMBIGUOUS, outcome.decision());
         assertNull(outcome.item());
         assertTrue(outcome.describe(), outcome.message().contains(gcoiOfAmbiguous.getID().toString()));
@@ -159,8 +161,8 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     }
 
     @Test
-    public void noHitIsACreation() {
-        Outcome outcome = importer.decide(context, sample("29303100808420"));
+    public void noHitIsACreation() throws Exception {
+        Outcome outcome = decide(sample("29303100808420"));
         assertEquals(Decision.CREATE, outcome.decision());
         assertNull(outcome.item());
         assertTrue(outcome.describe(), outcome.title().startsWith("La Pédagogie"));
@@ -173,7 +175,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         File deleted = temporaryFolder.newFile("29303100971260.xml");
         Files.writeString(deleted.toPath(), onix);
 
-        Outcome outcome = importer.decide(context, deleted);
+        Outcome outcome = decide(deleted);
         assertEquals(Decision.DELETED_NOTICE, outcome.decision());
         assertNull(outcome.item());
     }
@@ -183,17 +185,24 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         File broken = temporaryFolder.newFile("broken.xml");
         Files.writeString(broken.toPath(), "not xml at all");
 
-        Outcome outcome = importer.decide(context, broken);
-        assertEquals(Decision.ERROR, outcome.decision());
-        assertTrue(outcome.describe(), outcome.message().startsWith("cannot read ONIX"));
+        assertThrows(JDOMException.class, () -> importer.read(broken));
+        assertTrue(Outcome.unreadable(broken, "why").describe().startsWith("ERROR"));
+    }
+
+    @Test
+    public void fileWithoutProductIsAnError() throws Exception {
+        File empty = temporaryFolder.newFile("empty.xml");
+        Files.writeString(empty.toPath(), "<ONIXMessage release=\"3.0\"><Header/></ONIXMessage>");
+
+        assertThrows(IllegalArgumentException.class, () -> importer.read(empty));
     }
 
     @Test
     public void createsTheBookFromTheDimAndKeepsTheOnixAsAdminBitstream() throws Exception {
-        Outcome decided = importer.decide(context, sample("29303100808420"));
+        Outcome decided = decide(sample("29303100808420"));
         assertEquals(Decision.CREATE, decided.decision());
 
-        Outcome created = importer.create(context, decided, collection);
+        Outcome created = importer.create(context, decided, collection.getID());
         context.commit();
 
         Item item = created.item();
@@ -220,7 +229,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         List<Bundle> bundles = item.getBundles(Constants.METADATA_BUNDLE_NAME);
         assertEquals(1, bundles.size());
         Bitstream onix = bundles.get(0).getBitstreams().get(0);
-        assertEquals("29303100808420.xml", onix.getName());
+        assertEquals("COM.ONIXSUITE.9782874630972.xml", onix.getName());
         assertEquals(PulImporter.ONIX_FORMAT, onix.getFormat(context).getShortDescription());
         assertTrue("admin only", authorizeService.getPolicies(context, onix).isEmpty());
         assertTrue("admin only", authorizeService.getPolicies(context, bundles.get(0)).isEmpty());
@@ -230,7 +239,8 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     @Test
     public void createdAuthorsCarryTheWholeCrisGroupWithPlaceholders() throws Exception {
         // sample 29303100971260: five contributors
-        Item item = importer.create(context, importer.decide(context, sample("29303100971260")), collection).item();
+        Item item = importer.create(context, decide(sample("29303100971260")),
+            collection.getID()).item();
         context.commit();
 
         assertEquals(5, values(item, "dc.contributor.author").size());
@@ -245,15 +255,123 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void aCreatedBookIsFoundByTheNextRun() throws Exception {
-        Item item = importer.create(context, importer.decide(context, sample("29303100808420")), collection).item();
+        Item item = importer.create(context, decide(sample("29303100808420")),
+            collection.getID()).item();
         context.commit();
         indexingService.indexContent(context, new IndexableItem(item), true);
         indexingService.commit();
 
-        Outcome again = importer.decide(context, sample("29303100808420"));
+        Outcome again = decide(sample("29303100808420"));
         assertEquals(Decision.UPDATE, again.decision());
         assertEquals(item, again.item());
         assertTrue(again.message(), again.message().contains("GCOI 29303100808420"));
+    }
+
+    /**
+     * The script commits after every file, which closes the Hibernate session: a {@link Collection} kept from one
+     * file to the next is unusable (production: "could not initialize proxy ... no Session" on every creation,
+     * through the template item of the collection). Hence the collection id, loaded again by each creation.
+     */
+    @Test
+    public void createsAfterACommitInACollectionWithATemplateItem() throws Exception {
+        itemService.createTemplateItem(context, collection);
+        context.commit();
+
+        Outcome created = importer.create(context, decide(sample("29303100808420")),
+            collection.getID());
+        context.commit();
+
+        assertEquals(Decision.CREATE, created.decision());
+        assertEquals(collection.getID(), created.item().getOwningCollection().getID());
+    }
+
+    @Test
+    public void aCreatedBookIsFoundRightAfterItsCommitWithoutManualIndexing() throws Exception {
+        Item item = importer.create(context, decide(sample("29303100808420")),
+            collection.getID()).item();
+        context.commit();
+
+        Outcome again = decide(sample("29303100808420"));
+        assertEquals(again.describe(), Decision.UPDATE, again.decision());
+        assertEquals(item.getID(), again.item().getID());
+    }
+
+    // DAILY FILES =====================================================================================================
+
+    /** What the script does with a file: its products in order, one transaction each. */
+    private List<Outcome> importFile(File file) throws Exception {
+        List<Outcome> outcomes = new ArrayList<>();
+        for (OnixRecord record : importer.read(file)) {
+            Outcome decided = importer.decide(context, record);
+            outcomes.add(decided.decision() == Decision.CREATE
+                ? importer.create(context, decided, collection.getID())
+                : importer.update(context, decided));
+            context.commit();
+        }
+        return outcomes;
+    }
+
+    /**
+     * A daily delivery holds several books, each as a print and an e-book product (here 2 books, 4 products). In
+     * production the whole file was read as one record: a single notice got the titles, ISBNs, GCOIs, subjects and
+     * authors of every book of the file.
+     */
+    @Test
+    public void dailyFileGivesOnePublicationPerBookCompletedByItsEbookProduct() throws Exception {
+        List<Outcome> outcomes = importFile(SAMPLES.resolve("daily").resolve("20261008_I_PUL_ONIX.xml").toFile());
+
+        assertEquals(List.of(Decision.CREATE, Decision.UPDATE, Decision.CREATE, Decision.UPDATE),
+            outcomes.stream().map(Outcome::decision).toList());
+        assertEquals(outcomes.get(0).item().getID(), outcomes.get(1).item().getID());
+        assertEquals(outcomes.get(2).item().getID(), outcomes.get(3).item().getID());
+        assertFalse(outcomes.get(0).item().getID().equals(outcomes.get(2).item().getID()));
+
+        Item spirituel = itemService.find(context, outcomes.get(1).item().getID());
+        assertEquals(List.of("Le Spirituel : Un concept opératoire en sciences humaines et sociales"),
+            values(spirituel, "dc.title"));
+        assertEquals(List.of("29303100999540"), values(spirituel, "dc.identifier.gcoi"));
+        assertEquals(List.of("9782390612735", "9782390612742"), values(spirituel, "dc.identifier.isbn"));
+        assertEquals(List.of("published"), values(spirituel, "publication.publicationStatus"));
+        assertEquals(1, values(spirituel, "dc.description.abstract").size());
+        assertEquals(List.of("Watthee-Delmotte, Myriam", "Le Fustec, Claude", "Vinson, Éric",
+            "Gravend-Tirole, Xavier"), values(spirituel, "dc.contributor.author"));
+        assertEquals(List.of("Philosophie, lettres, linguistique et histoire", "Religion et morale", "Sociologie"),
+            values(spirituel, "dc.subject"));
+        // only the e-book product carries the license
+        assertEquals(List.of("https://creativecommons.org/licenses/by-nc-nd/3.0/"),
+            values(spirituel, "dcterms.license"));
+        // the ONIX of each product, alone, not the delivered file
+        List<Bitstream> onix = spirituel.getBundles(Constants.METADATA_BUNDLE_NAME).get(0).getBitstreams();
+        assertEquals(List.of("COM.ONIXSUITE.9782390612735.xml", "COM.ONIXSUITE.9782390612742.xml"),
+            onix.stream().map(Bitstream::getName).sorted().toList());
+        for (Bitstream bitstream : onix) {
+            String content = new String(bitstreamService.retrieve(context, bitstream).readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(bitstream.getName(), 2, content.split("<Product>", -1).length);
+            assertFalse(bitstream.getName(), content.contains("La Mort, objet-limite"));
+            assertEquals("20261008_I_PUL_ONIX.xml", bitstream.getSource());
+        }
+
+        Item mort = itemService.find(context, outcomes.get(3).item().getID());
+        assertEquals(List.of("La Mort, objet-limite : Au bord de l'inconnaissance"), values(mort, "dc.title"));
+        assertEquals(List.of("29303100852640"), values(mort, "dc.identifier.gcoi"));
+        assertEquals(List.of("9782390617266", "9782390617273"), values(mort, "dc.identifier.isbn"));
+        assertEquals(List.of("Geus, Christophe", "Rezsohazy, René", "Servais, Olivier"),
+            values(mort, "dc.contributor.author"));
+        assertEquals(List.of(), values(mort, "dcterms.license"));
+    }
+
+    @Test
+    public void replayingADailyFileChangesNothing() throws Exception {
+        File daily = SAMPLES.resolve("daily").resolve("20261008_I_PUL_ONIX.xml").toFile();
+        importFile(daily);
+
+        List<Outcome> again = importFile(daily);
+
+        for (Outcome outcome : again) {
+            assertEquals(outcome.describe(), Decision.UPDATE, outcome.decision());
+            assertTrue(outcome.describe(), outcome.message().contains("no metadata change"));
+        }
     }
 
     // UPDATE ==========================================================================================================
@@ -285,7 +403,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         indexingService.indexContent(context, new IndexableItem(existing), true);
         indexingService.commit();
 
-        Outcome decided = importer.decide(context, sample("29303100971260"));
+        Outcome decided = decide(sample("29303100971260"));
         assertEquals(Decision.UPDATE, decided.decision());
         assertEquals(existing, decided.item());
         Outcome updated = importer.update(context, decided);
@@ -329,11 +447,11 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         Item existing = existingTark(ItemBuilder.createItem(context, persons).withTitle("Samet, Dov").build());
         indexingService.indexContent(context, new IndexableItem(existing), true);
         indexingService.commit();
-        Item item = importer.update(context, importer.decide(context, sample("29303100971260"))).item();
+        Item item = importer.update(context, decide(sample("29303100971260"))).item();
         context.commit();
         int metadataCount = item.getMetadata().size();
 
-        Outcome again = importer.update(context, importer.decide(context, sample("29303100971260")));
+        Outcome again = importer.update(context, decide(sample("29303100971260")));
         context.commit();
 
         assertEquals(item, again.item());
@@ -345,7 +463,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     @Test
     public void contributorsOfAnAuthorlessNoticeAreAllAppended() throws Exception {
         // the withdrawn fixture matched by GCOI has no author; the ONIX has four editors and a preface writer
-        Outcome decided = importer.decide(context, sample("29303100021680"));
+        Outcome decided = decide(sample("29303100021680"));
         assertEquals(matchedByGcoi, decided.item());
 
         Item item = importer.update(context, decided).item();
@@ -374,7 +492,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         indexingService.indexContent(context, new IndexableItem(existing), true);
         indexingService.commit();
 
-        Outcome updated = importer.update(context, importer.decide(context, sample("29303100808420")));
+        Outcome updated = importer.update(context, decide(sample("29303100808420")));
         context.commit();
         Item item = updated.item();
 
@@ -393,7 +511,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         }
         assertNotNull(itemService.getMetadata(item, "authors.role", 1));
 
-        Outcome again = importer.update(context, importer.decide(context, sample("29303100808420")));
+        Outcome again = importer.update(context, decide(sample("29303100808420")));
         context.commit();
         assertFalse(again.message(), again.message().contains("author group completed"));
     }
@@ -407,7 +525,7 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         indexingService.indexContent(context, new IndexableItem(existing), true);
         indexingService.commit();
 
-        Item item = importer.update(context, importer.decide(context, sample("29303100808420"))).item();
+        Item item = importer.update(context, decide(sample("29303100808420"))).item();
         context.commit();
 
         assertEquals(existing, item);
@@ -419,7 +537,8 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void coverIsDownloadedScaledAndKeptAsThumbnail() throws Exception {
-        Outcome created = importer.create(context, importer.decide(context, sample("29303100808420")), collection);
+        Outcome created = importer.create(context, decide(sample("29303100808420")),
+            collection.getID());
         context.commit();
         Item item = created.item();
 
@@ -443,12 +562,13 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
 
     @Test
     public void unchangedCoverUrlIsNotDownloadedAgain() throws Exception {
-        Item item = importer.create(context, importer.decide(context, sample("29303100808420")), collection).item();
+        Item item = importer.create(context, decide(sample("29303100808420")),
+            collection.getID()).item();
         context.commit();
         indexingService.indexContent(context, new IndexableItem(item), true);
         indexingService.commit();
 
-        Outcome again = importer.update(context, importer.decide(context, sample("29303100808420")));
+        Outcome again = importer.update(context, decide(sample("29303100808420")));
         context.commit();
 
         assertTrue(again.message(), again.message().endsWith("cover unchanged"));
@@ -459,7 +579,8 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     @Test
     public void coverDownloadFailureDoesNotFailTheRecord() throws Exception {
         coverFetcher.failing = true;
-        Outcome created = importer.create(context, importer.decide(context, sample("29303100808420")), collection);
+        Outcome created = importer.create(context, decide(sample("29303100808420")),
+            collection.getID());
         context.commit();
 
         assertEquals(Decision.CREATE, created.decision());
@@ -645,6 +766,13 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
     private String value(Item item, String field) {
         return itemService.getMetadataByMetadataString(item, field).stream().findFirst()
             .map(MetadataValue::getValue).orElse(null);
+    }
+
+    /** The decision for a file holding a single product. */
+    private Outcome decide(File file) throws Exception {
+        List<OnixRecord> records = importer.read(file);
+        assertEquals(1, records.size());
+        return importer.decide(context, records.get(0));
     }
 
     private static File sample(String gcoi) {

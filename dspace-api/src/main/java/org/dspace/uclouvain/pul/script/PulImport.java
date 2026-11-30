@@ -32,6 +32,7 @@ import org.dspace.scripts.DSpaceRunnable;
 import org.dspace.services.ConfigurationService;
 import org.dspace.services.factory.DSpaceServicesFactory;
 import org.dspace.uclouvain.factories.UCLouvainServiceFactory;
+import org.dspace.uclouvain.pul.OnixRecord;
 import org.dspace.uclouvain.pul.OnixRecordReader;
 import org.dspace.uclouvain.pul.Outcome;
 import org.dspace.uclouvain.pul.Outcome.Decision;
@@ -46,25 +47,30 @@ import org.dspace.utils.DSpace;
  *
  * WHAT IT DOES
  * ===============================================================
- * 1. Reads every <GCOI>.xml ONIX 3.0 file of the ONIX directory, turns it into DIM with the ONIX crosswalk
- *    (crosswalk.submission.ONIX.stylesheet) and looks for the publication carrying its GCOI, then its ISBNs (print
- *    and e-book alike, compared in normalized form):
+ * 1. Reads every ONIX 3.0 file (.xml) of the ONIX directory. A file holds one or several products, usually the
+ *    print and the e-book product of each book. Each product is turned into DIM with the ONIX crosswalk
+ *    (crosswalk.submission.ONIX.stylesheet), then the publication carrying its GCOI, else its ISBNs (print and
+ *    e-book alike, compared in normalized form) is looked for:
  *      - none: a new book is created in the target collection, installed directly (no workflow);
  *      - one: it is completed according to the pul.import.update.* lists (authors are appended by missing name,
  *        existing ones are never touched);
- *      - GCOI and ISBN on different publications: nothing is done, the file stays for a human;
+ *      - GCOI and ISBN on different publications: nothing is done, a human must look;
  *      - ONIX notification type 05 (deleted): reported only.
- *    In both create and update cases the ONIX file is kept as an administrative bitstream (METADATA bundle) and the
- *    front cover is downloaded from pul.uclouvain.be into the THUMBNAIL bundle as <GCOI>.pdf.jpg.
+ *    The products of a file are handled in order, so the e-book product of a new book completes the publication
+ *    its print product has just created. In both create and update cases the ONIX of the product alone is kept as
+ *    an administrative bitstream (METADATA bundle, <RecordReference>.xml) and the front cover is downloaded from
+ *    pul.uclouvain.be into the THUMBNAIL bundle as <GCOI>.pdf.jpg.
  * 2. Then reads every PDF and EPUB of the files directory, if one is configured, named <GCOI>.<ext> or
  *    <ISBN>.<ext>, and attaches it to the publication carrying that identifier, stored as <GCOI>.<ext> whatever the
  *    delivered name (ORIGINAL bundle, replacing a file of that name, no primary bitstream): open access when the
  *    publication has a dcterms.license (from the ONIX EpubLicense), restricted to the UCLouvain network otherwise.
  *    A file whose publication is not imported yet stays in place for a later run.
  *
- * Each file is one transaction. Handled files are moved to done/, failed ones to errors/ (sibling sub-directories);
- * ambiguous ONIX, pending files and skipped files (any other extension, e.g. <GCOI>.epub.invalid) stay. One report
- * line per file is logged, and emailed to pul.import.report.recipients when set and at least one file was seen.
+ * Each product, and each PDF or EPUB, is one transaction. An ONIX file is moved to errors/ as soon as one of its
+ * products failed or is ambiguous, to done/ otherwise (sibling sub-directories); replaying a file is harmless, a
+ * product already imported is an update without change. Pending files and skipped files (any other extension,
+ * e.g. <GCOI>.epub.invalid) stay. One report line per product and per file is logged, and emailed to
+ * pul.import.report.recipients when set and at least one file was seen.
  *
  * USAGE
  * ===============================================================
@@ -78,7 +84,9 @@ import org.dspace.utils.DSpace;
  *                     pul.import.files-directory; none = they are not processed.
  *   -c, --collection  UUID or handle of the collection receiving new books; default pul.import.collection;
  *                     required unless --dry-run.
- *   -n, --dry-run     read, match and report what would be done; nothing is written and no file is moved.
+ *   -n, --dry-run     read, match and report what would be done; nothing is written and no file is moved. Both
+ *                     products of a new book are then reported as CREATE: the first one is not written, so the
+ *                     second cannot find it. The real run creates one publication and completes it.
  *
  * Other settings (pul.cfg): pul.import.update.replace / merge / add-if-empty (fields completed on update),
  * pul.import.report.recipients / subject. The ONIX and files directories are filled by an external process: this
@@ -96,8 +104,10 @@ import org.dspace.utils.DSpace;
  * Also exposed through the REST scripts endpoint as pul-import (the user is then the authenticated one).
  * Report lines look like:
  *
- *   CREATE   29303100050380.xml  "Mnemosyne..." -> item 613ae6f9-... [archived] -- ...; created 2078.5/5284
- *   UPDATE   29303100293170.xml  "Crisis to Collapse" -> item 8a31eb67-... [archived] -- matched by ISBN [...]
+ *   CREATE   20261008_I_PUL_ONIX.xml  COM.ONIXSUITE.9782390612735  "Le Spirituel..." -> item 613ae6f9-... [archived]
+ *            -- ...; created 2078.5/5284
+ *   UPDATE   20261008_I_PUL_ONIX.xml  COM.ONIXSUITE.9782390612742  "Le Spirituel..." -> item 613ae6f9-... [archived]
+ *            -- matched by GCOI 29303100999540; ...
  *   PENDING  29303100999999.pdf -- no publication with GCOI 29303100999999 yet, left for a later run
  *   SKIPPED  29303100999999.epub.invalid -- not a .epub or .pdf file
  *
@@ -153,21 +163,27 @@ public class PulImport extends DSpaceRunnable<PulImportScriptConfiguration<PulIm
         Context context = dryRun ? new Context(Context.Mode.READ_ONLY) : new Context();
         try {
             assignCurrentUser(context);
-            Collection collection = dryRun ? null : resolveCollection(context);
+            // only the id goes through the loop: every file ends with a commit, which closes the session
+            UUID collection = null;
+            String collectionName = "";
+            if (!dryRun) {
+                Collection resolved = resolveCollection(context);
+                collection = resolved.getID();
+                collectionName = ", collection: " + resolved.getName();
+            }
             handler.logInfo("%s on %s (user: %s%s)".formatted(dryRun ? "Dry run" : "Import", directory,
-                describeUser(context), collection == null ? "" : ", collection: " + collection.getName()));
+                describeUser(context), collectionName));
 
             Map<Decision, Integer> counters = new EnumMap<>(Decision.class);
             List<String> lines = new ArrayList<>();
             for (File file : filesOf(directory)) {
-                Outcome outcome = file.getName().toLowerCase().endsWith(".xml")
-                    ? importer.decide(context, file)
-                    : Outcome.skipped(file, ".xml");
+                List<Outcome> outcomes = file.getName().toLowerCase().endsWith(".xml")
+                    ? importOnix(context, file, collection)
+                    : List.of(Outcome.skipped(file, ".xml"));
                 if (!dryRun) {
-                    outcome = apply(context, outcome, collection);
-                    archive(outcome);
+                    archiveOnix(file, outcomes);
                 }
-                record(outcome, counters, lines);
+                outcomes.forEach(outcome -> record(outcome, counters, lines));
             }
             if (filesDirectory != null) {
                 handler.logInfo("PDF and EPUB files of " + filesDirectory);
@@ -189,8 +205,27 @@ public class PulImport extends DSpaceRunnable<PulImportScriptConfiguration<PulIm
         }
     }
 
-    /** Write what the decision asks for, one transaction per file; a failure is reported and rolled back. */
-    private Outcome apply(Context context, Outcome outcome, Collection collection) throws Exception {
+    /**
+     * Decide and, unless this is a dry run, apply the products of an ONIX file one after the other: the e-book
+     * product of a new book finds the publication its print product has just created.
+     */
+    private List<Outcome> importOnix(Context context, File file, UUID collection) throws Exception {
+        List<OnixRecord> records;
+        try {
+            records = importer.read(file);
+        } catch (Exception e) {
+            return List.of(Outcome.unreadable(file, e.getMessage()));
+        }
+        List<Outcome> outcomes = new ArrayList<>();
+        for (OnixRecord onixRecord : records) {
+            Outcome outcome = importer.decide(context, onixRecord);
+            outcomes.add(dryRun ? outcome : apply(context, outcome, collection));
+        }
+        return outcomes;
+    }
+
+    /** Write what the decision asks for, one transaction per product; a failure is reported and rolled back. */
+    private Outcome apply(Context context, Outcome outcome, UUID collection) throws Exception {
         try {
             Outcome applied = switch (outcome.decision()) {
                 case CREATE -> importer.create(context, outcome, collection);
@@ -227,10 +262,23 @@ public class PulImport extends DSpaceRunnable<PulImportScriptConfiguration<PulIm
         handler.logInfo(outcome.describe());
     }
 
-    /** Handled files leave the directory; an ambiguous ONIX, a skipped file or a file without publication yet stays. */
+    /**
+     * An ONIX file leaves the directory once its products are handled: to errors/ as soon as one of them failed or
+     * is ambiguous, to done/ otherwise. A file that is not ONIX stays.
+     */
+    private void archiveOnix(File file, List<Outcome> outcomes) throws IOException {
+        if (outcomes.stream().allMatch(outcome -> outcome.decision() == Decision.SKIPPED)) {
+            return;
+        }
+        boolean failed = outcomes.stream().anyMatch(outcome -> outcome.decision() == Decision.ERROR
+            || outcome.decision() == Decision.AMBIGUOUS);
+        moveToSubdirectory(file, failed ? ERRORS_DIRECTORY : DONE_DIRECTORY);
+    }
+
+    /** A handled PDF or EPUB leaves the directory; a skipped file or a file without publication yet stays. */
     private void archive(Outcome outcome) throws IOException {
         switch (outcome.decision()) {
-            case CREATE, UPDATE, DELETED_NOTICE -> moveToSubdirectory(outcome.file(), DONE_DIRECTORY);
+            case UPDATE -> moveToSubdirectory(outcome.file(), DONE_DIRECTORY);
             case ERROR -> moveToSubdirectory(outcome.file(), ERRORS_DIRECTORY);
             default -> { }
         }
