@@ -1,34 +1,34 @@
 version: '3.7'
 networks:
-  dspacenet:
+  dspacenet-num:
     ipam:
       config: 
-        - subnet: 192.168.0.0/24
+        - subnet: 192.168.2.0/24
 services:
-  dspace: 
-    container_name: dspace
+  dspace-num: 
+    container_name: dspace-num
     environment:
       dspace__P__dir: /dspace
       dspace__P__server__P__url: http://localhost:8080/server
       dspace__P__ui__P__url: http://localhost:4000
-      dspace__P__name: 'DSpace-Cris Started with Docker Compose'
+      dspace__P__name: 'DIAL num Started with Docker Compose'
       # db.url
-      db__P__url: 'jdbc:postgresql://dspacedb:5432/dspace'
+      db__P__url: 'jdbc:postgresql://dspacedb-num:5432/dspace'
       # solr.server
-      solr__P__server: http://dspacesolr:8983/solr
+      solr__P__server: http://dspacesolr-num:8983/solr
       # proxies.trusted.ipranges: This setting is required for a REST API running in Docker to trust requests 
       # from the host machine. This IP range MUST correspond to the 'dspacenet' subnet defined above.
-      proxies__P__trusted__P__ipranges: '192.168.0'
+      proxies__P__trusted__P__ipranges: '192.168.2'
     # Will probably be modified, the dspace backend image
-    image: "test/dspace-cris"
+    image: "test/dspace-cris-num"
     # build:
     #   context: .
     #   dockerfile: Dockerfile
     #  Indicate services that needs to be started before the current one
     depends_on:
-    - dspacedb
+    - dspacedb-num
     networks:
-      dspacenet:
+      dspacenet-num:
     ports:
     - published: 8080
       target: 8080
@@ -39,7 +39,7 @@ services:
     stdin_open: true
     tty: true
     volumes:
-      - assetstore:/dspace/assetstore
+      - assetstore-num:/dspace/assetstore
       - ./dspace/config:/dspace/config
       - ./scripts/config:/uclouvain/config
       # - solr_configs:/dspace/solr
@@ -48,11 +48,11 @@ services:
     - /bin/bash
     - '-c'
     - |
-      while (!</dev/tcp/dspacedb/5432) > /dev/null 2>&1; do sleep 1; done;
+      while (!</dev/tcp/dspacedb-num/5432) > /dev/null 2>&1; do sleep 1; done;
       /dspace/bin/dspace database migrate
       java -jar /dspace/webapps/server-boot.jar --dspace.dir=/dspace
-  dspacedb: 
-    container_name: dspacedb
+  dspacedb-num: 
+    container_name: dspacedb-num
     environment:
       PGDATA: /pgdata
       POSTGRES_USER: dspace
@@ -60,20 +60,20 @@ services:
       POSTGRES_PASSWORD: dspace
     image: dspace/dspace-postgres-pgcrypto
     networks:
-      dspacenet:
+      dspacenet-num:
     ports: 
     - published: 5432
       target: 5432
     stdin_open: true
     tty: true
     volumes:
-      - pgdata:/pgdata
-  dspacesolr:
-    container_name: dspacesolr
+      - pgdata-num:/pgdata
+  dspacesolr-num:
+    container_name: dspacesolr-num
     image: solr:8.11-slim
     # Indicate services that needs to be started before the current one
     networks:
-      dspacenet:
+      dspacenet-num:
     ports: 
     - published: 8983
       target: 8983
@@ -92,7 +92,7 @@ services:
     - ./dspace/solr/ocr:/opt/solr/server/solr/configsets/ocr
     - ./dspace/solr/suggestion:/opt/solr/server/solr/configsets/suggestion
     #  This one is to keep solr data between reboots
-    - solr_data:/var/solr/data
+    - solr_data-num:/var/solr/data
     # Initialize all DSpace Solr cores using the mounted local configsets (see above), then start Solr
     # * First, run precreate-core to create the core (if it doesn't yet exist). If exists already, this is a no-op
     # * Second, copy updated configs from mounted configsets to this core. If it already existed, this updates core
@@ -121,7 +121,32 @@ services:
       precreate-core suggestion /opt/solr/server/solr/configsets/suggestion
       cp -r -u /opt/solr/server/solr/configsets/suggestion/* suggestion
       exec solr -f
+  dspace-iiif:
+    container_name: dspace-iiif-num
+    depends_on:
+      - dspace-num
+    # Using UCLA Library image as it seems to be most maintained at this time. There is no official image.
+    # https://hub.docker.com/r/uclalibrary/cantaloupe
+    image: uclalibrary/cantaloupe:5.0.4-0
+    networks:
+      dspacenet-num:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - '8182:8182'
+    # For a guide of environment variables that can be used, see
+    # https://github.com/UCLALibrary/docker-cantaloupe/tree/main/src/main/docker/configs
+    environment:
+      # Enable the /admin UI for Cantaloupe
+      CANTALOUPE_ENDPOINT_ADMIN_ENABLED: 'true'
+      CANTALOUPE_ENDPOINT_ADMIN_USERNAME: 'admin'
+      CANTALOUPE_ENDPOINT_ADMIN_SECRET: 'admin'
+      # Configure Cantaloupe to use HTTP to load images, point it at the REST API /bitstreams/[uuid]/content endpoint
+      CANTALOUPE_SOURCE_STATIC: 'HttpSource'
+      # Notice this URL accesses the 'dspace' container, port 8080, which is the container running the REST API.
+      CANTALOUPE_HTTPSOURCE_BASICLOOKUPSTRATEGY_URL_PREFIX: 'http://host.docker.internal:8080/server/api/core/bitstreams/'
+      CANTALOUPE_HTTPSOURCE_BASICLOOKUPSTRATEGY_URL_SUFFIX: '/content'
 volumes:
-  assetstore:
-  pgdata:
-  solr_data:
+  assetstore-num:
+  pgdata-num:
+  solr_data-num:

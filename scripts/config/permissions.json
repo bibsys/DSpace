@@ -1,3 +1,33 @@
 {
-    "collections": []
+    "collections": [{
+            "collection_name": "Collection académique ancienne",
+            "permission": [{
+                "mode": "role",
+                "type": "submitter",
+                "groups": [
+                    "Manager"
+                ]
+            }]
+        },
+        {
+            "collection_name": "Collection Imprim@lex",
+            "permission": [{
+                "mode": "role",
+                "type": "submitter",
+                "groups": [
+                    "Manager"
+                ]
+            }]
+        },
+        {
+            "collection_name": "Collection japonaise",
+            "permission": [{
+                "mode": "role",
+                "type": "submitter",
+                "groups": [
+                    "Manager"
+                ]
+            }]
+        }
+    ]
 }

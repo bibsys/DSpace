@@ -1,3 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <import_structure>
+    <community>
+        <name>UCLouvain</name>
+        <collection identifier="123456789/AcademiqueAncienne">
+            <name>Collection académique ancienne</name>
+            <entity-type>Publication</entity-type>
+            <submission-type>publication</submission-type>
+            <templateItem>
+                <metadata schema="dspace" element="iiif" qualifier="enabled">
+                    <value>true</value>
+                </metadata>
+            </templateItem>
+        </collection>
+        <collection identifier="123456789/Imprimalex">
+            <name>Collection Imprim@lex</name>
+            <entity-type>Publication</entity-type>
+            <submission-type>publication</submission-type>
+            <templateItem>
+                <metadata schema="dspace" element="iiif" qualifier="enabled">
+                    <value>true</value>
+                </metadata>
+            </templateItem>
+        </collection>
+        <collection identifier="123456789/Japonaise">
+            <name>Collection japonaise</name>
+            <entity-type>Publication</entity-type>
+            <submission-type>publication</submission-type>
+            <templateItem>
+                <metadata schema="dspace" element="iiif" qualifier="enabled">
+                    <value>true</value>
+                </metadata>
+            </templateItem>
+        </collection>
+    </community>
 </import_structure>
