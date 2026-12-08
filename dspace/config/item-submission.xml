@@ -133,7 +133,7 @@
       <processing-class>org.dspace.app.rest.submit.step.DescribeStep</processing-class>
       <type>submission-form</type>
     </step-definition>
-    <step-definition id="publication" mandatory="true">
+    <step-definition id="publication-base" mandatory="true">
       <heading>submit.progressbar.describe.publication</heading>
       <processing-class>org.dspace.app.rest.submit.step.DescribeStep</processing-class>
       <type>submission-form</type>
@@ -163,8 +163,8 @@
       <processing-class>org.dspace.app.rest.submit.step.DescribeStep</processing-class>
       <type>submission-form</type>
     </step-definition>
-    <step-definition id="publication-lom" mandatory="true">
-      <heading>submit.progressbar.describe.publication_lom</heading>
+    <step-definition id="publication-specific" mandatory="true">
+      <heading>submit.progressbar.describe.publication_specific</heading>
       <processing-class>org.dspace.app.rest.submit.step.DescribeStep</processing-class>
       <type>submission-form</type>
     </step-definition>
@@ -312,8 +312,8 @@
       <step id="upload" />
       <step id="publication-additional" />
       <step id="publication-authors" />
-      <step id="publication" />
-      <step id="publication-lom" />
+      <step id="publication-base" />
+      <step id="publication-specific" />
       <step id="publication-licence" />
       <step id="detect-duplicate" />
       <step id="license" />
@@ -323,8 +323,8 @@
       <step id="upload" />
       <step id="publication-additional" />
       <step id="publication-authors" />
-      <step id="publication" />
-      <step id="publication-lom" />
+      <step id="publication-base" />
+      <step id="publication-specific" />
       <step id="publication-licence" />
       <!--<step id="publication_indexing" />
       <step id="publication_bibliographic_details" />
