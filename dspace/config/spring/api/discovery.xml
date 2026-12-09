@@ -3001,7 +3001,7 @@
                 <value>dc.creator</value>
             </list>
         </property>
-        <property name="facetLimit" value="5"/>
+        <property name="facetLimit" value="10"/>
         <property name="sortOrderSidebar" value="COUNT"/>
         <property name="sortOrderFilterPage" value="COUNT"/>
         <property name="isOpenByDefault" value="true"/>
@@ -3077,7 +3077,7 @@
                 <value>dc.subject.*</value>
             </list>
         </property>
-        <property name="facetLimit" value="5"/>
+        <property name="facetLimit" value="10"/>
         <property name="sortOrderSidebar" value="COUNT"/>
         <property name="sortOrderFilterPage" value="COUNT"/>
         <property name="splitter" value="::"/>
@@ -3215,6 +3215,7 @@
         <property name="splitter" value="::" />
         <property name="onlyLastNodeRelevant" value="true" />
         <property name="isOpenByDefault" value="true" />
+        <property name="exposeFilter" value="false" />
         <property name="metadataFields">
             <list>
                 <value>dc.type</value>
@@ -3229,7 +3230,7 @@
                 <value>publication.collection.name</value>
             </list>
         </property>
-        <property name="facetLimit" value="5"/>
+        <property name="facetLimit" value="10"/>
         <property name="sortOrderSidebar" value="COUNT"/>
         <property name="sortOrderFilterPage" value="COUNT"/>
         <property name="pageSize" value="10"/>
