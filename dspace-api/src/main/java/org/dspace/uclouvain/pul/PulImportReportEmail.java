@@ -19,13 +19,15 @@ import org.dspace.services.factory.DSpaceServicesFactory;
 
 /**
  * The end-of-run report of the {@code pul-import} script, emailed to the addresses of
- * {@code pul.import.report.recipients}. Nothing is sent when no recipient is configured.
+ * {@code pul.import.report.recipients}, with a copy to those of {@code pul.import.report.cc} when that property is
+ * set. Nothing is sent when no recipient is configured.
  *
  * @author Renaud Michotte (renaud.michotte@uclouvain.be)
  */
 public class PulImportReportEmail {
 
     public static final String RECIPIENTS_PROPERTY = "pul.import.report.recipients";
+    public static final String CC_PROPERTY = "pul.import.report.cc";
     public static final String SUBJECT_PROPERTY = "pul.import.report.subject";
     private static final String TEMPLATE_PATH = "/config/emails/pul_import_report";
 
@@ -35,6 +37,11 @@ public class PulImportReportEmail {
     /** @return the configured recipients; empty means the report is not sent. */
     public List<String> recipients() {
         return List.of(configurationService.getArrayProperty(RECIPIENTS_PROPERTY, new String[0]));
+    }
+
+    /** @return the configured addresses in copy; empty, the default, means no copy. */
+    public List<String> ccRecipients() {
+        return List.of(configurationService.getArrayProperty(CC_PROPERTY, new String[0]));
     }
 
     /**
@@ -51,6 +58,7 @@ public class PulImportReportEmail {
         email.setSubject(configurationService.getProperty(SUBJECT_PROPERTY, "[DIAL.pr] PUL import report")
             + (dryRun ? " (dry run)" : ""));
         recipients().forEach(email::addRecipient);
+        ccRecipients().forEach(email::addCcAddress);
         email.addArgument(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy - HH:mm:ss")));
         email.addArgument(directory);
         email.addArgument(dryRun ? "dry run" : "import");

@@ -16,10 +16,9 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -62,6 +61,7 @@ import org.dspace.uclouvain.core.utils.CleanIdentifierFields;
 import org.dspace.uclouvain.core.utils.IdentifierNormalizer;
 import org.dspace.uclouvain.pul.Outcome.Decision;
 import org.dspace.uclouvain.services.PublicationService;
+import org.dspace.util.UUIDUtils;
 import org.dspace.utils.DSpace;
 import org.jdom2.Element;
 import org.jdom2.output.XMLOutputter;
@@ -90,6 +90,8 @@ public class PulImporter {
     /** Names of the access conditions of access-conditions.xml applied to the attached files. */
     static final String OPEN_ACCESS = "openaccess";
     static final String RESTRICTED = "restricted";
+    /** Fields of a Person profile holding its names: the displayed one, the official one, the variants. */
+    static final List<String> PROFILE_NAME_FIELDS = List.of("dc.title", "crisrp.name", "crisrp.name.variant");
     private static final Logger log = LogManager.getLogger(PulImporter.class);
 
     private final OnixRecordReader reader;
@@ -244,10 +246,11 @@ public class PulImporter {
      * Complete the publication an {@link Decision#UPDATE} outcome points to, following the {@link UpdatePolicy}
      * for every field of the DIM but the authors. The CRIS author group of the existing authors is completed with
      * placeholders where values are missing, then an ONIX contributor whose name is not yet an author of the item
-     * is appended with its role, the other fields of the author group set to the CRIS placeholder; the existing
-     * authors' names, authorities and values are never touched. {@code dc.contributor.etal} is removed once the ONIX
-     * lists named contributors only. The ONIX file replaces the previous one of the same name in the administrative
-     * bundle. The caller commits.
+     * (neither the name the item shows nor, for an author linked to a profile, a name of that profile: see
+     * {@link #PROFILE_NAME_FIELDS}) is appended with its role, the other fields of the author group set to the CRIS
+     * placeholder; the existing authors' names, authorities and values are never touched.
+     * {@code dc.contributor.etal} is removed once the ONIX lists named contributors only. The ONIX file replaces the
+     * previous one of the same name in the administrative bundle. The caller commits.
      *
      * @param context the DSpace context, in read-write mode.
      * @param outcome an {@link Decision#UPDATE} outcome.
@@ -356,14 +359,21 @@ public class PulImporter {
         if (onixNames.isEmpty()) {
             return;
         }
-        Set<String> present = new LinkedHashSet<>();
-        values(item, Publication.AUTHOR_NAME_FIELD).forEach(name -> present.add(comparableName(name)));
+        List<MetadataValue> authors = itemService.getMetadataByMetadataString(item, Publication.AUTHOR_NAME_FIELD);
+        Set<String> present = new HashSet<>();
+        for (MetadataValue author : authors) {
+            present.add(OnixRecordReader.comparableName(author.getValue()));
+            for (String name : profileNames(context, author.getAuthority())) {
+                present.add(OnixRecordReader.comparableName(name));
+            }
+        }
         Publication publication = PublicationFactory.build(item);
-        int place = present.size();
+        // after the last author: `present` counts names, of which an author may have several or share one
+        int place = authors.size();
         List<String> added = new ArrayList<>();
         for (int i = 0; i < onixNames.size(); i++) {
             String name = onixNames.get(i);
-            if (!present.add(comparableName(name))) {
+            if (!present.add(OnixRecordReader.comparableName(name))) {
                 continue;
             }
             String role = i < onixRoles.size() ? onixRoles.get(i) : null;
@@ -382,6 +392,20 @@ public class PulImporter {
             itemService.clearMetadata(context, item, etal.schema, etal.element, etal.qualifier, Item.ANY);
             changes.add(Publication.AUTHOR_ETAL_FIELD + " removed");
         }
+    }
+
+    /**
+     * The names of the profile an author is linked to: an ONIX may name a person by its official name or by a
+     * name variant while the publication shows another one. Empty when the author has no authority or when the
+     * authority leads to no item.
+     */
+    private List<String> profileNames(Context context, String authority) throws Exception {
+        UUID profileId = UUIDUtils.fromString(authority);
+        Item profile = profileId == null ? null : itemService.find(context, profileId);
+        if (profile == null) {
+            return List.of();
+        }
+        return PROFILE_NAME_FIELDS.stream().flatMap(field -> values(profile, field).stream()).toList();
     }
 
     // METADATA HELPERS ================================================================================================
@@ -419,10 +443,6 @@ public class PulImporter {
 
     private static String valueToWrite(String field, String value) {
         return Publication.ABSTRACT_FIELD.equals(field) ? stripHtml(value) : value;
-    }
-
-    private static String comparableName(String name) {
-        return name.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     static String stripHtml(String html) {

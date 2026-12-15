@@ -351,16 +351,33 @@
     </xsl:template>
 
     <!-- ONIX list 17 contributor role -> `publication_roles_book` value-pairs (submission-forms.xml).
-         Codes seen in the PUL catalogue: A01 By (author), A13 Photographs by, A14 Text by, A15 Preface by,
-         A32 Contributions by, B01 Edited by, B09 Series edited by, B15 Editorial coordination by,
-         B16 Managing editor, C01 Compiled by, D03 Conductor, D99 Other. -->
+         Codes seen in the PUL catalogue: A01 By (author), A02 With, A12 Illustrated by, A13 Photographs by,
+         A14 Text by, A15 Preface by, A24 Introduction by, A32 Contributions by, A35 Drawings by, B01 Edited by,
+         B06 Translated by, B09 Series edited by, B10 Edited and translated by, B15 Editorial coordination by,
+         B16 Managing editor, C01 Compiled by, C04 Conception by, D03 Conductor, D99 Other.
+         B09 is kept although a series editor is not a contributor of the book: some books name nobody else. -->
     <xsl:template name="role">
         <xsl:param name="code"/>
         <xsl:choose>
-            <xsl:when test="$code = 'A01' or $code = 'A14'">author</xsl:when>
-            <xsl:when test="$code = 'B01' or $code = 'B09' or $code = 'B15' or $code = 'B16' or $code = 'C01'">scientific_director_editor</xsl:when>
-            <xsl:when test="$code = 'A15'">preface_writer</xsl:when>
-            <xsl:when test="$code = 'A32' or $code = 'A13' or $code = 'D03' or $code = 'D99'">collaborator</xsl:when>
+            <xsl:when test="$code='A01'">author</xsl:when>
+            <xsl:when test="$code='A02'">collaborator</xsl:when>
+            <xsl:when test="$code='A12'">collaborator</xsl:when>
+            <xsl:when test="$code='A13'">collaborator</xsl:when>
+            <xsl:when test="$code='A14'">author</xsl:when>
+            <xsl:when test="$code='A15'">preface_writer</xsl:when>
+            <xsl:when test="$code='A24'">collaborator</xsl:when>
+            <xsl:when test="$code='A32'">collaborator</xsl:when>
+            <xsl:when test="$code='A35'">collaborator</xsl:when>
+            <xsl:when test="$code='B01'">scientific_director_editor</xsl:when>
+            <xsl:when test="$code='B06'">translator</xsl:when>
+            <xsl:when test="$code='B09'">scientific_director_editor</xsl:when>
+            <xsl:when test="$code='B10'">translator</xsl:when>
+            <xsl:when test="$code='B15'">scientific_director_editor</xsl:when>
+            <xsl:when test="$code='B16'">scientific_director_editor</xsl:when>
+            <xsl:when test="$code='C01'">scientific_director_editor</xsl:when>
+            <xsl:when test="$code='C04'">collaborator</xsl:when>
+            <xsl:when test="$code='D03'">collaborator</xsl:when>
+            <xsl:when test="$code='D99'">collaborator</xsl:when>
             <xsl:otherwise><xsl:value-of select="$PLACEHOLDER"/></xsl:otherwise>
         </xsl:choose>
     </xsl:template>

@@ -17,6 +17,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 import org.jdom2.Element;
 import org.jdom2.JDOMException;
@@ -118,12 +119,46 @@ public class OnixRecordReaderTest {
         }
     }
 
+    /**
+     * A person listed twice in a product (one entry per role) is one author: the first entry, in SequenceNumber
+     * order, is kept with its role and the whole author group of the other one is dropped.
+     */
+    @Test
+    public void aContributorListedTwiceIsKeptOnceWithItsFirstRole() throws Exception {
+        // contributor 5 (A14, author) becomes a second entry of contributor 1 (B01, editor), typed differently
+        String onix = Files.readString(SAMPLES.resolve("29303100971260.xml"))
+            .replace("<PersonNameInverted>Texte, Anna</PersonNameInverted>",
+                "<PersonNameInverted>SAMET,  Dov</PersonNameInverted>");
+        File twice = temporaryFolder.newFile("29303100971260.xml");
+        Files.writeString(twice.toPath(), onix);
+
+        Element dim = only(reader.read(twice)).dim();
+
+        assertEquals(List.of("Samet, Dov", "Conducteur, Diego", "Groupe Bidon", "Inconnu, Zoé"),
+            dimValues(dim, "dc", "contributor", "author"));
+        assertEquals(List.of("scientific_director_editor", "collaborator", "scientific_director_editor",
+            "#PLACEHOLDER_PARENT_METADATA_VALUE#"), dimValues(dim, "authors", "role", null));
+        assertEquals(4, dimValues(dim, "authors", "email", null).size());
+        assertEquals(4, dimValues(dim, "authors", "identifier", "orcid").size());
+        assertEquals(4, dimValues(dim, "authors", "identifier", "fgs").size());
+        assertEquals(4, dimValues(dim, "authors", "institution", "code").size());
+    }
+
     @Test
     public void aMessageWithoutProductGivesNoRecord() throws Exception {
         File empty = temporaryFolder.newFile("empty.xml");
         Files.writeString(empty.toPath(), "<ONIXMessage release=\"3.0\"><Header/></ONIXMessage>");
 
         assertTrue(reader.read(empty).isEmpty());
+    }
+
+    private static List<String> dimValues(Element dim, String schema, String element, String qualifier) {
+        return dim.getChildren().stream()
+            .filter(field -> schema.equals(field.getAttributeValue("mdschema"))
+                && element.equals(field.getAttributeValue("element"))
+                && Objects.equals(qualifier, field.getAttributeValue("qualifier")))
+            .map(Element::getTextTrim)
+            .toList();
     }
 
     private static OnixRecord only(List<OnixRecord> records) {

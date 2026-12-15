@@ -11,8 +11,11 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerException;
@@ -68,7 +71,8 @@ public class OnixRecordReader {
     /**
      * Read every product of an ONIX file. PUL delivers daily files holding several products, usually the print
      * and the e-book product of each book. Each product is set apart in a message of its own (the header and that
-     * single product) before the stylesheet is applied, so that a DIM never mixes two products.
+     * single product) before the stylesheet is applied, so that a DIM never mixes two products. A contributor the
+     * product lists several times is an author once in the DIM.
      *
      * @param file an ONIX 3.0 message.
      * @return one record per {@code Product}, in document order; empty when the message has none.
@@ -105,6 +109,7 @@ public class OnixRecordReader {
         JDOMResult result = new JDOMResult();
         transformer.transform(new JDOMSource(onix), result);
         Element dim = result.getDocument().detachRootElement();
+        keepEachContributorOnce(dim);
 
         Element product = onix.getRootElement().getChild("Product", onix.getRootElement().getNamespace());
         boolean unnamedContributors = product.getChild("DescriptiveDetail") != null
@@ -122,6 +127,38 @@ public class OnixRecordReader {
             unnamedContributors,
             coverUrl(product)
         );
+    }
+
+    /**
+     * A person listed several times in a product, once per role, is one author: the first entry is kept (the
+     * stylesheet sorts them by SequenceNumber), the whole author group of the next ones is removed, i.e. the
+     * {@code dc.contributor.author} field and the {@code authors.*} fields the stylesheet writes right after it.
+     * Done here, on the DIM, so that the creation and the update of a publication both get distinct authors.
+     */
+    private static void keepEachContributorOnce(Element dim) {
+        Set<String> names = new HashSet<>();
+        boolean inDuplicate = false;
+        for (Element field : new ArrayList<>(dim.getChildren("field", DIM))) {
+            if (isAuthorName(field)) {
+                inDuplicate = !names.add(comparableName(field.getTextTrim()));
+            } else if (!"authors".equals(field.getAttributeValue("mdschema"))) {
+                inDuplicate = false;
+            }
+            if (inDuplicate) {
+                field.detach();
+            }
+        }
+    }
+
+    private static boolean isAuthorName(Element field) {
+        return "dc".equals(field.getAttributeValue("mdschema"))
+            && "contributor".equals(field.getAttributeValue("element"))
+            && "author".equals(field.getAttributeValue("qualifier"));
+    }
+
+    /** The form two author names are compared in: case and spacing do not make two persons. */
+    static String comparableName(String name) {
+        return name.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     /**

@@ -460,6 +460,60 @@ public class PulImporterIT extends AbstractIntegrationTestWithDatabase {
         assertEquals(1, item.getBundles(Constants.METADATA_BUNDLE_NAME).get(0).getBitstreams().size());
     }
 
+    /**
+     * An ONIX contributor is already an author when its name is one of the names of the profile an existing
+     * author is linked to: the title of the profile, its official name or one of its name variants.
+     */
+    @Test
+    public void contributorKnownUnderAnotherNameOfALinkedProfileIsNotAppended() throws Exception {
+        Collection persons = CollectionBuilder.createCollection(context, parentCommunity)
+            .withName("Persons").withEntityType("Person").build();
+        // the ONIX of sample 29303100971260 names "Samet, Dov", "Texte, Anna" and "Inconnu, Zoé"
+        Item byTitle = ItemBuilder.createItem(context, persons).withTitle("Samet, Dov").build();
+        Item byOfficialName = ItemBuilder.createItem(context, persons).withTitle("Texte, Annabelle")
+            .withMetadata("crisrp", "name", null, "Texte, Anna").build();
+        Item byVariant = ItemBuilder.createItem(context, persons).withTitle("Inconnu, Zoé-Marie")
+            .withMetadata("crisrp", "name", "variant", "Inconnu, Z.")
+            .withMetadata("crisrp", "name", "variant", "INCONNU,  Zoé").build();
+        Item existing = ItemBuilder.createItem(context, collection).withTitle("Linked authors")
+            .withMetadata("dc", "identifier", "isbn", "978-2-87463-077-4")
+            .withAuthor("Samet, D.", byTitle.getID().toString())
+            .withAuthor("Texte, Annabelle", byOfficialName.getID().toString())
+            .withAuthor("Inconnu, Zoé-Marie", byVariant.getID().toString())
+            .build();
+        indexingService.indexContent(context, new IndexableItem(existing), true);
+        indexingService.commit();
+
+        Outcome updated = importer.update(context, decide(sample("29303100971260")));
+        context.commit();
+
+        assertEquals(existing, updated.item());
+        assertEquals(List.of("Samet, D.", "Texte, Annabelle", "Inconnu, Zoé-Marie", "Conducteur, Diego",
+            "Groupe Bidon"), values(updated.item(), "dc.contributor.author"));
+        assertTrue(updated.message(), updated.message().contains("dc.contributor.author +2"));
+    }
+
+    /** New authors go after the last existing one, also when the existing authors hold the same name twice. */
+    @Test
+    public void contributorsAreAppendedAfterExistingAuthorsHoldingTheSameNameTwice() throws Exception {
+        Item existing = ItemBuilder.createItem(context, collection).withTitle("Same author twice")
+            .withMetadata("dc", "identifier", "isbn", "978-2-87463-077-4")
+            .withAuthor("Doublon, Jean")
+            .withAuthor("Doublon, Jean")
+            .withAuthor("Samet, Dov")
+            .build();
+        indexingService.indexContent(context, new IndexableItem(existing), true);
+        indexingService.commit();
+
+        Item item = importer.update(context, decide(sample("29303100971260"))).item();
+        context.commit();
+
+        assertEquals(List.of("Doublon, Jean", "Doublon, Jean", "Samet, Dov", "Conducteur, Diego", "Groupe Bidon",
+            "Inconnu, Zoé", "Texte, Anna"), values(item, "dc.contributor.author"));
+        assertEquals("collaborator", itemService.getMetadata(item, "authors.role", 3));
+        assertEquals("author", itemService.getMetadata(item, "authors.role", 6));
+    }
+
     @Test
     public void contributorsOfAnAuthorlessNoticeAreAllAppended() throws Exception {
         // the withdrawn fixture matched by GCOI has no author; the ONIX has four editors and a preface writer

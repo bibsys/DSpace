@@ -89,7 +89,7 @@ import org.dspace.utils.DSpace;
  *                     second cannot find it. The real run creates one publication and completes it.
  *
  * Other settings (pul.cfg): pul.import.update.replace / merge / add-if-empty (fields completed on update),
- * pul.import.report.recipients / subject. The ONIX and files directories are filled by an external process: this
+ * pul.import.report.recipients / cc / subject. The ONIX and files directories are filled by an external process: this
  * script never talks to the PUL FTP server.
  *
  * EXAMPLES

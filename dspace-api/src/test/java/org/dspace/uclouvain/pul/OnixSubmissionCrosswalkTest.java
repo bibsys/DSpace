@@ -12,6 +12,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.io.StringReader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -152,6 +154,29 @@ public class OnixSubmissionCrosswalkTest {
         assertEquals(List.of("en", "en"), dim.langs("dc.description.abstract"));
     }
 
+    /**
+     * B09, the editor of the series, is kept as an editor of the book: some books name no other contributor, and
+     * a book without any author is worse than a series editor among its authors.
+     */
+    @Test
+    public void seriesEditorIsKeptAsAnEditor() throws Exception {
+        Dim dim = transformXml(withRole("D03", "B09"));
+        assertEquals(List.of("Samet, Dov", "Conducteur, Diego", "Groupe Bidon", "Inconnu, Zoé", "Texte, Anna"),
+            dim.values("dc.contributor.author"));
+        assertEquals(List.of(EDITOR, EDITOR, EDITOR, PLACEHOLDER, "author"), dim.values("authors.role"));
+    }
+
+    /** The roles of the PUL catalogue mapped after the first weeks of production. */
+    @Test
+    public void translatorsAndOtherCollaborators() throws Exception {
+        for (String code : List.of("B06", "B10")) {
+            assertEquals(code, "translator", transformXml(withRole("Z99", code)).values("authors.role").get(3));
+        }
+        for (String code : List.of("A02", "A12", "A24", "A35", "C04")) {
+            assertEquals(code, "collaborator", transformXml(withRole("Z99", code)).values("authors.role").get(3));
+        }
+    }
+
     @Test
     public void transformsEveryRecordWithoutGaps() throws Exception {
         File[] files = SAMPLES.toFile().listFiles((dir, name) -> name.endsWith(".xml"));
@@ -183,6 +208,20 @@ public class OnixSubmissionCrosswalkTest {
 
     private Dim transform(String gcoi) throws Exception {
         return transform(SAMPLES.resolve(gcoi + ".xml").toFile());
+    }
+
+    /** Sample 29303100971260 with the role {@code from} of one of its five contributors turned into {@code to}. */
+    private static String withRole(String from, String to) throws Exception {
+        String role = "<ContributorRole>%s</ContributorRole>";
+        String onix = Files.readString(SAMPLES.resolve("29303100971260.xml"));
+        assertTrue(from + " not in the sample", onix.contains(role.formatted(from)));
+        return onix.replace(role.formatted(from), role.formatted(to));
+    }
+
+    private Dim transformXml(String onix) throws Exception {
+        JDOMResult result = new JDOMResult();
+        transformer.transform(new StreamSource(new StringReader(onix)), result);
+        return new Dim(result.getDocument());
     }
 
     private Dim transform(File onix) throws Exception {

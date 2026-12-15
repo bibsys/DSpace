@@ -1038,6 +1038,7 @@
           <dc-schema>dc</dc-schema>
           <dc-element>identifier</dc-element>
           <dc-qualifier>isbn</dc-qualifier>
+          <repeatable>true</repeatable>
           <label>ISBN</label>
           <type-bind type-bind-field="dc.type.maintype">text::book</type-bind>
           <input-type>onebox</input-type>
@@ -1945,6 +1946,7 @@
           <dc-schema>publication</dc-schema>
           <dc-element>host</dc-element>
           <dc-qualifier>isbn</dc-qualifier>
+          <repeatable>true</repeatable>
           <label>Host document ISBN</label>
           <type-bind type-bind-field="dc.type.maintype">text::book-part</type-bind>
           <input-type>onebox</input-type>
@@ -1961,6 +1963,7 @@
           <dc-schema>publication</dc-schema>
           <dc-element>host</dc-element>
           <dc-qualifier>isbn</dc-qualifier>
+          <repeatable>true</repeatable>
           <label>Host document ISBN</label>
           <type-bind type-bind-field="dc.type.maintype">text::conference-speech</type-bind>
           <type-bind type-bind-field="publication.speech.status">published_in_book</type-bind>
