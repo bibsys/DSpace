@@ -146,6 +146,9 @@ services:
       # Notice this URL accesses the 'dspace' container, port 8080, which is the container running the REST API.
       CANTALOUPE_HTTPSOURCE_BASICLOOKUPSTRATEGY_URL_PREFIX: 'http://host.docker.internal:8080/server/api/core/bitstreams/'
       CANTALOUPE_HTTPSOURCE_BASICLOOKUPSTRATEGY_URL_SUFFIX: '/content'
+      # Enable manual plugin selection for JP2 images
+      CANTALOUPE_PROCESSOR_SELECTION_STRATEGY: 'ManualSelectionStrategy'
+      CANTALOUPE_PROCESSOR_MANUALSELECTIONSTRATEGY_JP2: 'GrokProcessor'
 volumes:
   assetstore-num:
   pgdata-num:

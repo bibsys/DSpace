@@ -245,6 +245,7 @@ public class RabbitMQPackager extends AbstractCLICommand {
                 DSpaceObject ingestedObject = null;
                 PackageParameters pkgParams = new PackageParameters();
                 pkgParams.setWorkflowEnabled(false);
+                pkgParams.setUseCollectionTemplate(true);
                 if (objectToReplace != null) {
                     logger.info("\tObject already exists ? [TRUE] --> [" + Constants.typeText[objectToReplace.getType()]
                             + "#" + objectToReplace.getID() + "]");

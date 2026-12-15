@@ -32,5 +32,15 @@
                 </metadata>
             </templateItem>
         </collection>
+        <collection identifier="123456789/Publication">
+            <name>Publication</name>
+            <entity-type>Publication</entity-type>
+            <submission-type>publication</submission-type>
+            <templateItem>
+                <metadata schema="dspace" element="iiif" qualifier="enabled">
+                    <value>true</value>
+                </metadata>
+            </templateItem>
+        </collection>
     </community>
 </import_structure>

@@ -33,4 +33,21 @@
         </xsl:element>
     </xsl:template>
 
+    <!-- General template for dim fields ======================================================== -->
+    <xsl:template match="dim:field">
+        <xsl:element name="dim:field">
+            <xsl:attribute name="mdschema">
+                <xsl:value-of select="@mdschema"/>
+            </xsl:attribute>
+            <xsl:attribute name="element">
+                <xsl:value-of select="@element"/>
+            </xsl:attribute>
+            <xsl:if test="@qualifier">
+                <xsl:attribute name="qualifier">
+                    <xsl:value-of select="@qualifier"/>
+                </xsl:attribute>
+            </xsl:if>
+            <xsl:value-of select="normalize-space(.)"/>
+        </xsl:element>
+    </xsl:template>
 </xsl:stylesheet>

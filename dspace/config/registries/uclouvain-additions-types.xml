@@ -19,9 +19,38 @@
     </dc-type>
     <dc-type>
         <schema>dc</schema>
+        <element>subtitle</element>
+        <scope_note>Stores a potential subtitle for a digitization</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>dc</schema>
+        <element>subtitle</element>
+        <qualifier>alternative</qualifier>
+        <scope_note>Stores a potential alternative subtitle for a digitization</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>dc</schema>
+        <element>date</element>
+        <qualifier>enactment</qualifier>
+        <scope_note>Stores an enactment date for a digitization</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>dc</schema>
+        <element>location</element>
+        <qualifier>library</qualifier>
+        <scope_note>The library in which the original document is stored</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>dc</schema>
+        <element>location</element>
+        <qualifier>libraryLocation</qualifier>
+        <scope_note>The place in the library where the original document is stored</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>dc</schema>
         <element>identifier</element>
-        <qualifier>fedora</qualifier>
-        <scope_note>To store original FedoraCommons PID</scope_note>
+        <qualifier>handle</qualifier>
+        <scope_note>The legacy handle of the digitization</scope_note>
     </dc-type>
     <!-- AUTHORS SCHEMA -->
     <dc-schema>
@@ -30,46 +59,21 @@
     </dc-schema>
     <dc-type>
         <schema>authors</schema>
-        <element>email</element>
-        <qualifier />
-        <scope_note>Author email</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
-        <element>identifier</element>
-        <qualifier>fgs</qualifier>
-        <scope_note>UCLouvain global ID (aka FGS number)</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
-        <element>identifier</element>
-        <qualifier>noma</qualifier>
-        <scope_note>UCLouvain specific student ID</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
-        <element>identifier</element>
-        <qualifier>orcid</qualifier>
-        <scope_note>Orcid ID</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
-        <element>institution</element>
-        <qualifier>code</qualifier>
-        <scope_note>Author institution code at the publication datetime (i.e. 'UCLouvain')</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
-        <element>institution</element>
-        <qualifier>name</qualifier>
-        <scope_note>Author institution full-name at the publication datetime (i.e. 'Université
-            catholique de Louvain')</scope_note>
-    </dc-type>
-    <dc-type>
-        <schema>authors</schema>
         <element>role</element>
         <qualifier />
         <scope_note>Author role in this publication</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>authors</schema>
+        <element>lifespan</element>
+        <qualifier />
+        <scope_note>The life span of a given author (birth and death year)</scope_note>
+    </dc-type>
+    <dc-type>
+        <schema>authors</schema>
+        <element>alternativeName</element>
+        <qualifier />
+        <scope_note>Alternative name for a given author</scope_note>
     </dc-type>
     <!-- FEDORA SCHEMA -->
     <dc-schema>
@@ -100,5 +104,16 @@
         <schema>fedora</schema>
         <element>contentmodels</element>
         <scope_note>FedoraCommons object content model</scope_note>
+    </dc-type>
+    <!-- DIGITIZATION SCHEMA -->
+    <dc-schema>
+        <name>digitization</name>
+        <namespace>https://uclouvain.be/ontology/digitization</namespace>
+    </dc-schema>
+    <dc-type>
+        <schema>digitization</schema>
+        <element>edition</element>
+        <qualifier>location</qualifier>
+        <scope_note>Specify the edition location for a specific digitization object</scope_note>
     </dc-type>
 </dspace-dc-types>
