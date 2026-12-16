@@ -135,9 +135,11 @@
                 <xsl:when test="text()='Présentation orale avec comité de sélection'">with-selection-speech</xsl:when>
                 <xsl:when test="text()='Présentation orale sans comité de sélection'">without-selection-speech</xsl:when>
                 <xsl:when test="text()='Poster'">conference-poster</xsl:when>
+                <!-- any other value is kept as is: the submission validators refuse an unknown subtype -->
+                <xsl:otherwise><xsl:value-of select="."/></xsl:otherwise>
             </xsl:choose>
         </xsl:variable>
-        <xsl:if test="string-length($subtype) > 0">
+        <xsl:if test="string-length(normalize-space($subtype)) > 0">
             <xsl:element name="dim:field">
                 <xsl:attribute name="mdschema">dc</xsl:attribute>
                 <xsl:attribute name="element">type</xsl:attribute>
@@ -809,12 +811,23 @@
                 <xsl:value-of select="./mods:part/mods:detail[@type='number']/mods:number"/>
             </xsl:element>
         </xsl:if>
-        <xsl:if test="./mods:part/mods:extent[@unit='page']/mods:list">
+        <!-- the pages are either in a `list` child, or the raw text of the `extent` -->
+        <xsl:variable name="pages">
+            <xsl:choose>
+                <xsl:when test="./mods:part/mods:extent[@unit='page']/mods:list">
+                    <xsl:value-of select="./mods:part/mods:extent[@unit='page']/mods:list"/>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:value-of select="./mods:part/mods:extent[@unit='page']/text()"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
+        <xsl:if test="string-length(normalize-space($pages)) > 0">
             <xsl:element name="dim:field">
                 <xsl:attribute name="mdschema">publication</xsl:attribute>
                 <xsl:attribute name="element">serial</xsl:attribute>
                 <xsl:attribute name="qualifier">pages</xsl:attribute>
-                <xsl:value-of select="./mods:part/mods:extent[@unit='page']/mods:list"/>
+                <xsl:value-of select="normalize-space($pages)"/>
             </xsl:element>
         </xsl:if>
         <xsl:if test="./mods:part/mods:date">
