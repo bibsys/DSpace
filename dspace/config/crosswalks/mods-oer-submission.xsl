@@ -191,7 +191,7 @@
         </xsl:element>
     </xsl:template>
     <!-- AUTHORS ====================================================== -->
-    <!-- Each author gets an empty email (placeholder) so that authors.email.official -->
+    <!-- Each author gets an email (or a placeholder if none) so that authors.email.official -->
     <!-- stays aligned with dc.contributor.author, as the submission form does -->
     <xsl:template match="/mods:mods/mods:name">
         <xsl:element name="dim:field">
@@ -204,7 +204,9 @@
             <xsl:attribute name="mdschema">authors</xsl:attribute>
             <xsl:attribute name="element">email</xsl:attribute>
             <xsl:attribute name="qualifier">official</xsl:attribute>
-            <xsl:text>#PLACEHOLDER_PARENT_METADATA_VALUE#</xsl:text>
+            <xsl:call-template name="valueOrDefault">
+                <xsl:with-param name="value" select="normalize-space(./mods:nameIdentifier[@type='email'])"/>
+            </xsl:call-template>
         </xsl:element>
     </xsl:template>
     <!-- Rights ====================================================== -->
