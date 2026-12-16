@@ -30,7 +30,7 @@ public class UCLouvainAuthorAuthority implements ChoiceAuthority {
     private String pluginInstanceName;
 
     /** IDM grids of the staff. */
-    private static final int[] TARGET_IDM_GRIDS = {1, 2, 3, 4, 6, 7, 8, 9, 21, 22, 23, 24, 27, 32, 85, 91};
+    private static final int[] TARGET_IDM_GRIDS = {1, 2, 3, 4, 6, 7, 8, 9, 21, 22, 23, 24, 27, 32, 33, 41, 85, 90, 91};
     private static final String TARGET_EMAIL_DOMAIN = "@uclouvain.be";
 
     public String getLabel(String key, String locale) {
